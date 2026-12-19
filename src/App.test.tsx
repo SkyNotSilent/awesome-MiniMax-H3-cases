@@ -608,6 +608,108 @@ describe('case-first routes', () => {
     )
   })
 
+  it('keeps all setup guides discoverable after creator promotion ends without duplicating filtered results', () => {
+    const laptop = tutorialGuides.find(item => item.id === 'h3-8gb-laptop-workflows')!
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse(laptop.addedAt) + 14 * 86400000)
+    renderAt('/tutorials/')
+    const start = screen.getByRole('region', { name: '第一次使用 H3' })
+    const href = `/tutorials/${laptop.id}/`
+    expect(start.querySelectorAll(`a[href="${href}"]`)).toHaveLength(1)
+    const search = screen.getByRole('textbox', { name: '搜索教程' })
+    expect(search.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(document.querySelector('.tutorial-active-filter')).toHaveTextContent(`${tutorialGuides.length} 篇教程`)
+
+    fireEvent.change(search, { target: { value: laptop.title.zh } })
+    expect(document.querySelectorAll('.foundation-route-card')).toHaveLength(1)
+    expect(screen.getAllByRole('heading', { name: laptop.title.zh })).toHaveLength(1)
+    expect(document.querySelector('.tutorial-active-filter')).toHaveTextContent('1 篇教程')
+    fireEvent.click(screen.getByRole('button', { name: '重置筛选' }))
+    expect(search).toHaveValue('')
+    expect(start.querySelector(`a[href="${href}"]`)).toBeInTheDocument()
+  })
+
+  it('opens the guide directly from a filtered shortcut without resetting the search on a fragment change', () => {
+    const laptop = tutorialGuides.find(item => item.id === 'h3-8gb-laptop-workflows')!
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse(laptop.addedAt) + 14 * 86400000)
+    renderAt('/tutorials/')
+    const search = screen.getByRole('textbox', { name: '搜索教程' })
+    fireEvent.change(search, { target: { value: 'FlowForgeLabAi' } })
+    const start = screen.getByRole('region', { name: '第一次使用 H3' })
+    expect(within(start).getByRole('link', { name: /8GB 笔记本/ })).toHaveAttribute('href', '/tutorials/h3-8gb-laptop-workflows/')
+    fireEvent.change(search, { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Apple Silicon' }))
+    expect(within(start).getByRole('link', { name: /Apple Silicon/ })).toHaveAttribute('href', '/tutorials/mac-native/')
+  })
+
+  it('puts requirements before steps and links only to sections present in the guide', () => {
+    renderAt('/tutorials/mac-native/')
+    const preparation = screen.getByRole('heading', { name: '前置条件' })
+    const firstStep = document.getElementById('step-1')!
+    expect(preparation.compareDocumentPosition(firstStep) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const contents = screen.getByRole('navigation', { name: '本篇目录' })
+    expect(within(contents).getByRole('link', { name: '命令' })).toHaveAttribute('href', '#commands')
+    expect(within(contents).getByRole('link', { name: '故障排查' })).toHaveAttribute('href', '#troubleshooting')
+    for (const link of contents.querySelectorAll('a')) {
+      expect(document.getElementById(link.hash.slice(1))).toBeInTheDocument()
+    }
+
+    cleanup()
+    renderAt('/en/tutorials/train-ref2va-lora/')
+    const short = screen.getByRole('navigation', { name: 'On this page' })
+    expect(within(short).queryByRole('link', { name: 'Commands' })).not.toBeInTheDocument()
+    expect(within(short).queryByRole('link', { name: 'Steps' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+  })
+
+  it('can jump to the same chapter again after scrolling away on mobile', () => {
+    renderAt('/tutorials/mac-native/')
+    const select = screen.getByRole('combobox', { name: '本篇目录' })
+    const steps = document.getElementById('steps')!
+    steps.scrollIntoView = vi.fn()
+    fireEvent.change(select, { target: { value: 'steps' } })
+    expect(window.location.hash).toBe('#steps')
+    expect(steps.scrollIntoView).not.toHaveBeenCalled()
+    fireEvent.change(select, { target: { value: 'steps' } })
+    expect(steps.scrollIntoView).toHaveBeenCalledOnce()
+  })
+
+  it('saves and resets step completion per tutorial across reloads and languages', () => {
+    renderAt('/tutorials/mac-native/')
+    const first = screen.getAllByRole('checkbox')[0]
+    expect(first).toHaveAccessibleName()
+    fireEvent.click(first)
+    expect(screen.getByRole('progressbar', { name: '学习进度' })).toHaveValue(1)
+    expect(first).toBeChecked()
+
+    cleanup()
+    renderAt('/tutorials/official-deployment/')
+    expect(screen.getAllByRole('checkbox')[0]).not.toBeChecked()
+    cleanup()
+    renderAt('/en/tutorials/mac-native/')
+    expect(screen.getAllByRole('checkbox')[0]).toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Reset progress' }))
+    expect(screen.getByRole('progressbar')).toHaveValue(0)
+    cleanup()
+    renderAt('/tutorials/mac-native/')
+    expect(screen.getAllByRole('checkbox')[0]).not.toBeChecked()
+  })
+
+  it('keeps the checklist usable when the browser blocks local storage', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
+    renderAt('/tutorials/official-deployment/')
+    const first = screen.getAllByRole('checkbox')[0]
+    fireEvent.click(first)
+    expect(first).toBeChecked()
+    act(() => {
+      window.history.pushState(null, '', '#commands')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    expect(screen.getAllByRole('checkbox')[0]).toBeChecked()
+    fireEvent.click(first)
+    expect(first).not.toBeChecked()
+  })
+
   it('shares hardware filters across both learning tracks and retains the chosen track on refresh', () => {
     const view = renderAt('/tutorials/?track=run')
     expect(document.querySelectorAll('.foundation-route-card')).toHaveLength(tutorialGuides.filter(item => ['setup', 'project'].includes(item.guideType) && item.learningTrack === 'run' && item.evidence.status === 'active').length)

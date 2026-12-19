@@ -16,6 +16,10 @@ import {
   ChevronDown,
   ChevronRight,
   Clipboard,
+  Cloud,
+  Cpu,
+  Laptop,
+  Monitor,
   Clock3,
   Languages,
   Search,
@@ -60,6 +64,7 @@ import {
 import type { CaseDetail, CatalogCase, CatalogPayload, Taxonomy, TutorialCategory, TutorialGuide, TutorialHardwareProfile, TutorialResource, VideoCase } from './types'
 import { XPostEmbed } from './XPostEmbed'
 import LazyBoundary from './LazyBoundary'
+import TutorialSteps from './TutorialSteps'
 import { tutorialFormat, tutorialFormatLabels, tutorialFormats, type TutorialFormat } from './tutorial-format'
 import { selectTutorialSpotlights, tutorialSubmissionUrl } from './tutorial-spotlight'
 import {
@@ -1522,11 +1527,15 @@ function TutorialsPage({
   }, [activeTrack, activeAddedDate, activeCategory, activeHardware, activeFormat, language, query, tutorialGuides, releases.tutorials])
   const spotlights = selectTutorialSpotlights(filtered, spotlightNow)
   const spotlightIds = new Set(spotlights.map((item) => item.id))
-  const starters = {
-    cloud: tutorialGuides.find((item) => item.id === 'rent-gpu-comfyui'),
-    nvidia: tutorialGuides.find((item) => item.id === 'official-deployment'),
-    mac: tutorialGuides.find((item) => item.id === 'mac-native'),
+  const zh = language === 'zh'
+  const [filtersOpen, setFiltersOpen] = useState(() => !window.matchMedia?.('(max-width: 760px)').matches)
+  const starterLabels: Partial<Record<string, [typeof Monitor, string, string]>> = {
+    'official-deployment': [Monitor, 'NVIDIA', zh ? '用 ComfyUI 生成带声视频' : 'Make a video with audio in ComfyUI'],
+    'mac-native': [Cpu, 'Apple Silicon', zh ? '在 Mac 上用 Metal 运行' : 'Run locally with Metal on Mac'],
+    'rent-gpu-comfyui': [Cloud, zh ? '走云端路线' : 'Cloud GPU', zh ? '免安装，用云模板出片' : 'Start from a hosted template'],
+    'h3-8gb-laptop-workflows': [Laptop, zh ? '8GB 笔记本' : '8GB laptop', zh ? '三档工作流与排错' : 'Compare workflows and spot stalls'],
   }
+  const starters = filtered.filter(item => item.guideType === 'setup' && item.evidence.status === 'active' && !spotlightIds.has(item.id))
   const hasTutorialFilters = activeTrack !== 'all' || activeCategory !== 'all' || activeHardware !== 'all' || activeFormat !== 'all' || activeAddedDate !== 'all' || Boolean(query.trim())
   const formatCounts = new Map(tutorialFormats.map((format) => [format, tutorialGuides.filter((item) => tutorialFormat(item) === format).length]))
   const practicalGuides = [...new Map(filtered
@@ -1537,6 +1546,7 @@ function TutorialsPage({
       : Number(spotlightIds.has(b.id)) - Number(spotlightIds.has(a.id)) || (a.learningOrder ?? 99) - (b.learningOrder ?? 99))
   const sortedCommunity = sortByAddedAtDescending(filtered.filter((item) => item.guideType === 'reference' && !spotlightIds.has(item.id)))
 
+  const resultCount = practicalGuides.length + sortedCommunity.length + (hasTutorialFilters ? 0 : starters.length)
   const resetTutorialFilters = useCallback((preset: AddedDatePreset = 'all') => {
     setActiveTrack('all')
     setActiveCategory('all')
@@ -1552,12 +1562,16 @@ function TutorialsPage({
             <a className="foundation-route-poster" href={tutorialPath(language, tutorial.id)}><img src={tutorial.posterUrl} alt={tutorial.title[language]} loading="lazy" /><span>{String(index + 1).padStart(2, '0')}</span>{spotlightIds.has(tutorial.id) && <strong>{language === 'zh' ? '作者新投稿' : 'New from creator'}</strong>}</a>
             <div className="foundation-route-copy">
               <div className="added-at-meta">{matchesAddedDate(tutorial.addedAt, 'release', releases.tutorials) ? <strong>{copy[language].catalog.newlyAdded}</strong> : null}<time dateTime={tutorial.addedAt}>{copy[language].catalog.addedOn(formatAddedDate(tutorial.addedAt, language))}</time></div>
-              <small><TutorialAuthor tutorial={tutorial} /> / {t.categories[tutorial.category]}</small><h3><a href={tutorialPath(language, tutorial.id)}>{tutorial.title[language]}</a></h3><p>{tutorial.outcome[language]}</p><small>{tutorialDifficulty(tutorial, language)} · {tutorial.hardware[language]}</small><TutorialCardActions tutorial={tutorial} language={language} />
+              <small>{t.categories[tutorial.category]} / <TutorialAuthor tutorial={tutorial} /></small>
+              <h3><a href={tutorialPath(language, tutorial.id)}>{tutorial.title[language]}</a></h3>
+              <p>{tutorial.outcome[language]}</p>
+              <small>{[tutorialDifficulty(tutorial, language), tutorial.depth === 'deep' && `${tutorial.steps[language].length} ${zh ? '步' : 'steps'}`].filter(Boolean).join(' · ')}</small>
+              <TutorialCardActions tutorial={tutorial} language={language} />
             </div>
           </article>)}</div>
         </section>
   )
-  const hardwareLabels: Record<'all' | TutorialHardwareProfile, string> = language === 'zh' ? {
+  const hardwareLabels: Record<'all' | TutorialHardwareProfile, string> = zh ? {
     all: '全部硬件',
     'apple-silicon': 'Apple Silicon',
     'vram-8': '8GB 显存',
@@ -1575,100 +1589,112 @@ function TutorialsPage({
     'cloud-gpu': 'Cloud GPU',
   }
 
+  const extraFilters = [
+    activeHardware !== 'all' && hardwareLabels[activeHardware],
+    activeCategory !== 'all' && t.categories[activeCategory],
+    activeFormat !== 'all' && tutorialFormatLabels[language][activeFormat],
+    activeAddedDate !== 'all' && copy[language].catalog.addedDatePresets[activeAddedDate],
+  ].filter(Boolean)
   return (
     <div className="standalone-page tutorials-page">
       <section className="tutorial-hub shell" aria-label={copy[language].nav.tutorials}>
         <header className="tutorial-index-header">
-          <p>{t.index} / {tutorialGuides.length}</p>
           <h1>{t.title}</h1>
+          <div className="tutorial-controls">
+            <div className="tutorial-search">
+              <Search size={18} aria-hidden="true" />
+              <input aria-label={t.searchLabel} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.searchPlaceholder} />
+              {query && <button type="button" onClick={() => setQuery('')} aria-label={t.clearSearch}><X size={16} /></button>}
+            </div>
+            <p className="tutorial-active-filter" aria-live="polite">{resultCount} {zh ? '篇教程' : resultCount === 1 ? 'tutorial' : 'tutorials'}</p>
+          </div>
         </header>
-        <div className="tutorial-contribute">
-          <p>{language === 'zh' ? '把你的 H3 经验，变成下一位创作者的起点。' : 'Help the next creator start with what you learned.'}<small>{language === 'zh' ? '原创教程通过审核后进入 14 天新投稿推荐；永久署名并链接原作。' : 'Accepted original tutorials enter a 14-day spotlight with lasting credit and source links.'}</small></p>
-          <a href={tutorialSubmissionUrl} target="_blank" rel="noreferrer">{language === 'zh' ? '投稿教程' : 'Submit a tutorial'} <ArrowUpRight size={16} /></a>
+        {starters.length > 0 && (
+          <section className={`tutorial-start-here${hasTutorialFilters ? ' is-filtered' : ''}`} aria-label={zh ? '第一次使用 H3' : 'Start with H3'}>
+            <h2>{zh ? '第一次使用，从这里开始' : 'New to H3? Start here'}</h2>
+            <div className="tutorial-start-grid">
+              {starters.map(guide => {
+                const [Icon, title, caption] = starterLabels[guide.id] ?? [BookOpen, guide.title[language], tutorialDifficulty(guide, language)]
+                return (
+                  <a key={guide.id} href={tutorialPath(language, guide.id)}>
+                    <Icon size={22} aria-hidden="true" />
+                    <strong>{title}</strong>
+                    {!hasTutorialFilters && <small>{caption}</small>}
+                    <ChevronRight size={16} />
+                  </a>
+                )
+              })}
+            </div>
+          </section>
+        )}
+        <div className="tutorial-toolbar">
+          <nav className="tutorial-track-grid" aria-label={zh ? '学习路线' : 'Learning tracks'}>
+            {(['all', 'run', 'create'] as const).map(track => (
+              <button key={track} type="button" aria-pressed={activeTrack === track} onClick={() => setActiveTrack(track)}>
+                {track === 'all' ? (zh ? '所有路线' : 'All tracks') : track === 'run' ? (zh ? '把 H3 跑起来' : 'Get H3 running') : (zh ? '用 H3 做作品' : 'Create with H3')}
+              </button>
+            ))}
+          </nav>
+          <button type="button" aria-controls="tutorial-filter-panel" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}>
+            <SlidersHorizontal size={16} /> {zh ? '筛选' : 'Filters'} <ChevronDown size={16} />
+          </button>
+          {hasTutorialFilters && <button type="button" onClick={() => resetTutorialFilters()}>{zh ? '重置筛选' : 'Reset filters'}</button>}
         </div>
-        <section className="tutorial-start-here" aria-label={language === 'zh' ? '第一次使用 H3' : 'Start with H3'}>
-          <header className="tutorial-list-heading"><h2>{language === 'zh' ? '第一次使用，从这里开始' : 'New to H3? Start here'}</h2><span>02</span></header>
-          <div className="tutorial-start-grid">
-            {starters.cloud && <article><small>01 / CLOUD</small><h2>{language === 'zh' ? '没有本地环境' : 'No local setup'}</h2><p>{language === 'zh' ? '通过云端模板完成第一条带声视频，本机不需要 NVIDIA 显卡。' : 'Create a first video with audio from a cloud template. No local NVIDIA GPU required.'}</p><a href={tutorialPath(language, starters.cloud.id)}>{language === 'zh' ? '走云端路线' : 'Use the cloud route'} <ArrowUpRight size={14} /></a></article>}
-            {starters.nvidia && starters.mac && <article><small>02 / LOCAL</small><h2>{language === 'zh' ? '准备本地运行' : 'Run H3 locally'}</h2><p>{language === 'zh' ? '先按硬件选择路线，再下载模型：NVIDIA 使用 ComfyUI，Apple Silicon 使用原生 Metal。' : 'Choose by hardware before downloading models: ComfyUI for NVIDIA or native Metal for Apple Silicon.'}</p><div><a href={tutorialPath(language, starters.nvidia.id)}>NVIDIA <ArrowUpRight size={13} /></a><a href={tutorialPath(language, starters.mac.id)}>Apple Silicon <ArrowUpRight size={13} /></a></div></article>}
+        <div id="tutorial-filter-panel" hidden={!filtersOpen}>
+          <div className="tutorial-pathways">
+            <div>
+              <small>{t.learnByGoal}</small>
+              <nav aria-label={t.learnByGoal}>
+                {tutorialCategories.map((category) => (
+                  <button
+                    type="button"
+                    key={category}
+                    className={activeCategory === category ? 'active' : ''}
+                    aria-pressed={activeCategory === category}
+                    onClick={() => setActiveCategory(category)}
+                  >{t.categories[category]}</button>
+                ))}
+              </nav>
+            </div>
+            <div>
+              <small>{t.learnByHardware}</small>
+              <nav aria-label={t.learnByHardware}>
+                {(['all', ...hardwareProfiles] as const).map((profile) => (
+                  <button
+                    type="button"
+                    key={profile}
+                    className={activeHardware === profile ? 'active' : ''}
+                    aria-pressed={activeHardware === profile}
+                    onClick={() => setActiveHardware(profile)}
+                  >{hardwareLabels[profile]}</button>
+                ))}
+              </nav>
+            </div>
+            <div>
+              <small>{language === 'zh' ? '按形式浏览' : 'Browse by format'}</small>
+              <nav aria-label={language === 'zh' ? '按形式浏览' : 'Browse by format'}>
+                {(['all', ...tutorialFormats.filter((format) => formatCounts.get(format))] as const).map((format) => (
+                  <button
+                    type="button"
+                    key={format}
+                    className={activeFormat === format ? 'active' : ''}
+                    aria-pressed={activeFormat === format}
+                    onClick={() => setActiveFormat(format)}
+                  >{format === 'all' ? (language === 'zh' ? '全部形式' : 'All formats') : `${tutorialFormatLabels[language][format]} ${formatCounts.get(format)}`}</button>
+                ))}
+              </nav>
+            </div>
           </div>
-        </section>
-
-        <a className="tutorial-skills-band" href={pathFor(language, 'skills')}>
-          <small>{language === 'zh' ? '03 / H3 SKILLS' : '03 / H3 SKILLS'}</small>
-          <strong>{language === 'zh' ? '把 H3 装进你的 Agent' : 'Put H3 inside your agent'}</strong>
-          <span>{language === 'zh' ? '官方与社区 Agent Skill，完整收录 SKILL.md，一行命令安装。' : 'Official and community Agent Skills with the full SKILL.md and a one-line install.'}</span>
-          <ChevronRight size={20} aria-hidden="true" />
-        </a>
-        <nav className="tutorial-track-grid" aria-label={language === 'zh' ? '学习路线' : 'Learning tracks'}>
-          {(['run', 'create'] as const).map((track) => <button key={track} type="button" aria-pressed={activeTrack === track} onClick={() => setActiveTrack(activeTrack === track ? 'all' : track)}>
-            <small>{track === 'run' ? '01 / RUN' : '02 / CREATE'}</small>
-            <strong>{track === 'run' ? (language === 'zh' ? '把 H3 跑起来' : 'Get H3 running') : (language === 'zh' ? '用 H3 做作品' : 'Create with H3')}</strong>
-            <span>{track === 'run' ? (language === 'zh' ? 'NVIDIA · Mac · 云端 · 低显存' : 'NVIDIA · Mac · Cloud · Low VRAM') : (language === 'zh' ? 'Prompt · 图生视频 · 人物对白 · 多镜头' : 'Prompts · Image to video · Dialogue · Multiple shots')}</span>
-          </button>)}
-        </nav>
-        <div className="tutorial-pathways">
-          <div>
-            <small>{t.learnByGoal}</small>
-            <nav aria-label={t.learnByGoal}>
-              {tutorialCategories.map((category) => (
-                <button
-                  type="button"
-                  key={category}
-                  className={activeCategory === category ? 'active' : ''}
-                  aria-pressed={activeCategory === category}
-                  onClick={() => setActiveCategory(category)}
-                >{t.categories[category]}</button>
-              ))}
-            </nav>
-          </div>
-          <div>
-            <small>{t.learnByHardware}</small>
-            <nav aria-label={t.learnByHardware}>
-              {(['all', ...hardwareProfiles] as const).map((profile) => (
-                <button
-                  type="button"
-                  key={profile}
-                  className={activeHardware === profile ? 'active' : ''}
-                  aria-pressed={activeHardware === profile}
-                  onClick={() => setActiveHardware(profile)}
-                >{hardwareLabels[profile]}</button>
-              ))}
-            </nav>
-          </div>
-          <div>
-            <small>{language === 'zh' ? '按形式浏览' : 'Browse by format'}</small>
-            <nav aria-label={language === 'zh' ? '按形式浏览' : 'Browse by format'}>
-              {(['all', ...tutorialFormats.filter((format) => formatCounts.get(format))] as const).map((format) => (
-                <button
-                  type="button"
-                  key={format}
-                  className={activeFormat === format ? 'active' : ''}
-                  aria-pressed={activeFormat === format}
-                  onClick={() => setActiveFormat(format)}
-                >{format === 'all' ? (language === 'zh' ? '全部形式' : 'All formats') : `${tutorialFormatLabels[language][format]} ${formatCounts.get(format)}`}</button>
-              ))}
-            </nav>
-          </div>
-          <a href={tutorialEcosystemPath(language)}><BookOpen size={17} /> <span><strong>{t.ecosystemTitle}</strong><small>{t.ecosystemCta}</small></span><ChevronRight size={18} /></a>
+          <AddedDateFilter
+            language={language}
+            value={activeAddedDate}
+            onChange={setActiveAddedDate}
+            releaseCount={releases.tutorials.count}
+            releaseDisabled={false}
+            idPrefix="tutorial-added-date"
+          />
         </div>
-        <AddedDateFilter
-          language={language}
-          value={activeAddedDate}
-          onChange={setActiveAddedDate}
-          releaseCount={releases.tutorials.count}
-          releaseDisabled={false}
-          idPrefix="tutorial-added-date"
-        />
-        <div className="tutorial-controls">
-          <label className="tutorial-search">
-            <Search size={16} aria-hidden="true" />
-            <span className="sr-only">{t.searchLabel}</span>
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.searchPlaceholder} />
-            {query && <button type="button" onClick={() => setQuery('')} aria-label={t.clearSearch}><X size={14} /></button>}
-          </label>
-          <p className="tutorial-active-filter" aria-live="polite">{practicalGuides.length + sortedCommunity.length} {language === 'zh' ? '篇教程' : 'tutorials'} · {t.categories[activeCategory]} · {hardwareLabels[activeHardware]}{activeFormat !== 'all' ? ` · ${tutorialFormatLabels[language][activeFormat]}` : ''} · {copy[language].catalog.addedDatePresets[activeAddedDate]}</p>
-        </div>
+        {!filtersOpen && extraFilters.length > 0 && <p className="tutorial-filter-summary">{extraFilters.join(' · ')}</p>}
         {practicalSection}
         {sortedCommunity.length > 0 ? (
           <header className="tutorial-list-heading is-community">
@@ -1722,6 +1748,14 @@ function TutorialsPage({
             ['prompt-agent-skill', '续接跳变', 'Discontinuous transitions'],
           ].map(([id, zh, en]) => <a key={id} href={`${tutorialPath(language, id)}#troubleshooting`}>{language === 'zh' ? zh : en} <ChevronRight size={14} /></a>)}
         </div></section>
+        <div className="tutorial-links">
+          <a href={tutorialEcosystemPath(language)}><BookOpen size={18} /> {t.ecosystemTitle} <ChevronRight size={16} /></a>
+          <a href={pathFor(language, 'skills')}><Sparkles size={18} /> {zh ? '把 H3 装进你的 Agent' : 'Put H3 inside your agent'} <ChevronRight size={16} /></a>
+        </div>
+        <div className="tutorial-contribute">
+          <p>{language === 'zh' ? '把你的 H3 经验，变成下一位创作者的起点。' : 'Help the next creator start with what you learned.'}<small>{language === 'zh' ? '原创教程通过审核后进入 14 天新投稿推荐；永久署名并链接原作。' : 'Accepted original tutorials enter a 14-day spotlight with lasting credit and source links.'}</small></p>
+          <a href={tutorialSubmissionUrl} target="_blank" rel="noreferrer">{language === 'zh' ? '投稿教程' : 'Submit a tutorial'} <ArrowUpRight size={16} /></a>
+        </div>
       </section>
     </div>
   )
@@ -1744,16 +1778,12 @@ function youtubeEmbedUrl(tutorial: TutorialGuide) {
 
 function TutorialDetailPage({ language, tutorial, tutorialGuides, tutorialResources }: { language: Language; tutorial: TutorialGuide; tutorialGuides: TutorialGuide[]; tutorialResources: TutorialResource[] }) {
   useEffect(() => {
-    const scrollToSection = () => {
-      const id = window.location.hash.slice(1)
-      if (id !== 'troubleshooting' && !/^step-\d+$/.test(id)) return
-      document.querySelector<HTMLElement>(`.tutorial-detail #${id}`)?.scrollIntoView({ block: 'start' })
-    }
-    const frame = window.requestAnimationFrame(scrollToSection)
-    window.addEventListener('hashchange', scrollToSection)
-    // The captured original loads after first paint and moves the sections below it.
-    window.addEventListener('tutorial-original-ready', scrollToSection)
-    return () => { window.cancelAnimationFrame(frame); window.removeEventListener('hashchange', scrollToSection); window.removeEventListener('tutorial-original-ready', scrollToSection) }
+    // React mounts after the browser's first attempt to follow a shared fragment.
+    const frame = window.requestAnimationFrame(() => {
+      const target = document.getElementById(window.location.hash.slice(1))
+      if (target?.closest('.tutorial-detail')) target.scrollIntoView({ block: 'start' })
+    })
+    return () => window.cancelAnimationFrame(frame)
   }, [tutorial.id])
   const t = copy[language].tutorials
   const resources = tutorial.relatedResourceIds
@@ -1770,32 +1800,48 @@ function TutorialDetailPage({ language, tutorial, tutorialGuides, tutorialResour
   const commandItems = tutorialCommandItems(tutorial)
   const zh = language === 'zh'
   const hasOriginal = Boolean(tutorial.original)
-  const isDeep = tutorial.depth === 'deep'
+  const isDeep = tutorial.depth === 'deep' && tutorial.evidence.status === 'active'
   const format = tutorialFormat(tutorial)
   const reviewNote = tutorial.evidence.status === 'needs-review' && <p role="status" className="tutorial-review-note">{language === 'zh' ? '此导读存在待复查问题，暂不作为核心推荐。请先查看原作者更新。' : 'This guide needs review and is excluded from core selections. Check the author’s updates first.'}</p>
   const expectedSection = tutorial.expectedResult && <section className="tutorial-expected-result"><h2>{t.expectedResult}</h2><p>{tutorial.expectedResult[language]}</p></section>
   const recommendationSection = tutorial.recommendation && <section><h2>{language === 'zh' ? '为什么选这篇' : 'Why this guide'}</h2><p>{tutorial.recommendation[language]}</p></section>
   const costSection = tutorial.cost && <section><h2>{language === 'zh' ? '费用与条件' : 'Cost and requirements'}</h2><p>{tutorial.cost[language]}</p></section>
   const videoSection = videoEmbed && <section className="tutorial-video-lesson"><h2>{language === 'zh' ? '原作者视频演示' : 'Original video walkthrough'}</h2><div><iframe src={videoEmbed} title={`${tutorial.title[language]} — ${language === 'zh' ? '视频演示' : 'video walkthrough'}`} loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen /></div><p>{language === 'zh' ? '视频由 YouTube 提供；无法加载时请使用下方原始链接。' : 'Video is provided by YouTube. Use the source link below if embedding is unavailable.'}</p></section>
-  const resourcesSection = tutorial.learningResources?.length && <section className="tutorial-learning-resources"><h2>{language === 'zh' ? '准备材料与原作者演示' : 'Resources and original demonstrations'}</h2><ul>{tutorial.learningResources.map((resource) => <li key={resource.url}><a href={resource.url} target="_blank" rel="noreferrer">{resource.label[language]} <ArrowUpRight size={14} /></a></li>)}</ul><p>{tutorial.materialsNote?.[language]}</p></section>
-  const chaptersSection = tutorial.chapters?.length && <section><h2>{language === 'zh' ? '视频章节' : 'Video chapters'}</h2><ul>{tutorial.chapters.map((chapter) => <li key={chapter.url}><a href={language === 'zh' && chapter.urlZh ? chapter.urlZh : chapter.url} target="_blank" rel="noreferrer">{Math.floor(chapter.seconds / 60)}:{String(chapter.seconds % 60).padStart(2, '0')} · {chapter.title[language]}</a></li>)}</ul></section>
-  const runProfileSection = (tutorial.difficulty || tutorial.estimatedMinutes || tutorial.applicableVersions?.length) && (
-              <section className="tutorial-run-profile">
-                <h2>{language === 'zh' ? '执行概览' : 'Run profile'}</h2>
-                <dl>
-                  {tutorial.difficulty && <div><dt>{t.difficulty}</dt><dd>{tutorialDifficulty(tutorial, language)}</dd></div>}
-                  {tutorial.estimatedMinutes && <div><dt>{t.estimatedTime}</dt><dd>{tutorial.estimatedMinutes} {t.minutes}</dd></div>}
-                  {tutorial.applicableVersions?.length && <div><dt>{language === 'zh' ? '适用版本' : 'Applicable versions'}</dt><dd>{tutorial.applicableVersions.join(' · ')}</dd></div>}
-                </dl>
-              </section>
-            )
-  const audienceSection = <section><h2>{t.audience}</h2><p>{tutorial.audience[language]}</p></section>
-  const hardwareSection = <section><h2>{t.hardware}</h2><p>{tutorial.hardware[language]}</p></section>
-  const prerequisitesSection = <section><h2>{t.prerequisites}</h2><ul>{tutorial.prerequisites[language].map((item) => <li key={item}>{item}</li>)}</ul></section>
-  const stepsSection = <section className="tutorial-detail-steps"><h2>{t.steps}</h2><ol>{tutorial.steps[language].map((item, index) => <li id={`step-${index + 1}`} key={item}><span>{String(index + 1).padStart(2, '0')}</span><p>{item}</p></li>)}</ol></section>
-  const commandsSection = commandItems.length > 0 && <section><h2>{t.commands}</h2><div className="tutorial-detail-commands">{commandItems.map((item) => <div key={`${item.kind}:${item.value}`}><small>{item.kind === 'path' ? (language === 'zh' ? '文件路径' : 'File path') : `${language === 'zh' ? '终端命令' : 'Terminal command'}${item.platform ? ` · ${item.platform}` : ''}`}</small>{item.cwd && <small>{language === 'zh' ? '工作目录' : 'Working directory'}: {item.cwd}</small>}<code>{item.value}</code><CopyCommandButton command={item.value} language={language} kind={item.kind} /></div>)}</div></section>
+  const resourcesSection = !!tutorial.learningResources?.length && <section className="tutorial-learning-resources"><h2>{language === 'zh' ? '准备材料与原作者演示' : 'Resources and original demonstrations'}</h2><ul>{tutorial.learningResources.map((resource) => <li key={resource.url}><a href={resource.url} target="_blank" rel="noreferrer">{resource.label[language]} <ArrowUpRight size={14} /></a></li>)}</ul><p>{tutorial.materialsNote?.[language]}</p></section>
+  const chaptersSection = !!tutorial.chapters?.length && <section><h2>{language === 'zh' ? '视频章节' : 'Video chapters'}</h2><ul>{tutorial.chapters.map((chapter) => <li key={chapter.url}><a href={language === 'zh' && chapter.urlZh ? chapter.urlZh : chapter.url} target="_blank" rel="noreferrer">{Math.floor(chapter.seconds / 60)}:{String(chapter.seconds % 60).padStart(2, '0')} · {chapter.title[language]}</a></li>)}</ul></section>
+  const preparationSection = (
+    <section className="tutorial-quick-facts">
+      <h2>{zh ? '快速判断' : 'At a glance'}</h2>
+      <dl>
+        <div><dt>{t.audience}</dt><dd>{tutorial.audience[language]}</dd></div>
+        <div><dt>{t.hardware}</dt><dd>{tutorial.hardware[language]}</dd></div>
+        {tutorial.difficulty && <div><dt>{t.difficulty}</dt><dd>{tutorialDifficulty(tutorial, language)}</dd></div>}
+        {tutorial.estimatedMinutes && <div><dt>{t.estimatedTime}</dt><dd>{tutorial.estimatedMinutes} {t.minutes}</dd></div>}
+        {tutorial.applicableVersions?.length ? <div><dt>{zh ? '适用版本' : 'Applicable versions'}</dt><dd>{tutorial.applicableVersions.join(' · ')}</dd></div> : null}
+      </dl>
+      <h3>{t.prerequisites}</h3>
+      <ul>{tutorial.prerequisites[language].map(item => <li key={item}>{item}</li>)}</ul>
+    </section>
+  )
+  const commandsSection = commandItems.length > 0 && (
+    <section>
+      <h2>{t.commands}</h2>
+      <div className="tutorial-detail-commands">
+        {commandItems.map(item => (
+          <div key={`${item.kind}:${item.value}`}>
+            <header>
+              <small>{item.kind === 'path' ? (zh ? '文件路径' : 'File path') : `${zh ? '终端命令' : 'Terminal command'}${item.platform ? ` · ${item.platform}` : ''}`}</small>
+              <CopyCommandButton command={item.value} language={language} kind={item.kind} />
+            </header>
+            {item.cwd && <small>{zh ? '工作目录' : 'Working directory'}: {item.cwd}</small>}
+            <code>{item.value}</code>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
   const checksSection = tutorial.checks && <section className="tutorial-detail-checks"><h2>{t.checks}</h2><ul>{tutorial.checks[language].map((item) => <li key={item}><Check size={15} aria-hidden="true" /> <span>{item}</span></li>)}</ul></section>
-  const troubleshootingSection = tutorial.troubleshooting?.length && <section id="troubleshooting" className="tutorial-troubleshooting"><h2>{t.troubleshooting}</h2><dl>{tutorial.troubleshooting.map((item) => <div key={item.problem[language]}><dt>{item.problem[language]}</dt><dd>{item.solution[language]}</dd></div>)}</dl></section>
+  const troubleshootingSection = !!tutorial.troubleshooting?.length && <section className="tutorial-troubleshooting"><h2>{t.troubleshooting}</h2><dl>{tutorial.troubleshooting.map((item) => <div key={item.problem[language]}><dt>{item.problem[language]}</dt><dd>{item.solution[language]}</dd></div>)}</dl></section>
   const uninstallSection = tutorial.uninstall && <section><h2>{t.uninstall}</h2><ul>{tutorial.uninstall[language].map((item) => <li key={item}>{item}</li>)}</ul></section>
   const feedbackSection = <section><h2>{language === 'zh' ? '社区怎么说' : 'Community feedback'}</h2>{tutorial.communityFeedback?.length ? <ul>{tutorial.communityFeedback.map((feedback) => <li key={feedback.summary[language]}>{feedback.summary[language]} <a href={feedback.url} target="_blank" rel="noreferrer">{language === 'zh' ? '查看依据' : 'View evidence'}</a></li>)}</ul> : <p>{language === 'zh' ? '暂未收录可独立核对的具体使用反馈；本篇依据原作者资料整理。' : 'No independently checkable usage feedback is included yet; this guide is based on source documentation.'}</p>}</section>
   const relatedCasesSection = !!tutorial.relatedCases?.length && <section><h2>{language === 'zh' ? '案例与技巧' : 'Examples and techniques'}</h2><ul>{tutorial.relatedCases.map((item) => <li key={item.id}><a href={casePath(language, item.id)}>{item.title[language]}</a> · {item.relationship === 'example' ? (language === 'zh' ? '对应案例' : 'Source example') : (language === 'zh' ? '相关技巧，不保证复现该作品' : 'Related technique; not a reproduction guide')}</li>)}</ul></section>
@@ -1815,6 +1861,31 @@ function TutorialDetailPage({ language, tutorial, tutorialGuides, tutorialResour
     {tutorial.sourceRefs?.map((reference) => <a className="tutorial-meta-source secondary" key={reference.url} href={reference.url} target="_blank" rel="noreferrer">{reference.title} <ArrowUpRight size={14} /></a>)}
   </>
 
+  function jumpToChapter(id: string) {
+    if (window.location.hash === `#${id}`) document.getElementById(id)?.scrollIntoView({ block: 'start' })
+    else window.location.hash = id
+  }
+
+  const contentsLabel = zh ? '本篇目录' : 'On this page'
+  const chapters: [string, string, ReactNode][] = [
+    ['overview', zh ? '开始前' : 'Before you start', <>{reviewNote}{expectedSection}{preparationSection}{recommendationSection}{costSection}</>],
+    ['materials', zh ? '准备材料' : 'Resources', resourcesSection],
+    ['walkthrough', zh ? '视频演示' : 'Walkthrough', (videoSection || chaptersSection) && <>{videoSection}{chaptersSection}</>],
+    ['steps', t.steps, isDeep && <TutorialSteps key={tutorial.id} tutorial={tutorial} language={language} />],
+    ['commands', t.commands, isDeep && commandsSection],
+    ['checks', t.checks, isDeep && checksSection],
+    ['troubleshooting', t.troubleshooting, isDeep && troubleshootingSection],
+    ['uninstall', t.uninstall, isDeep && uninstallSection],
+    ['caveats', t.caveats, <>{caveatsSection}{tutorial.communityFeedback?.length ? feedbackSection : null}{relatedCasesSection}</>],
+    ['references', t.source, <section className="tutorial-references">{sourceMeta}</section>],
+    ['original', zh ? '作者原文' : 'Original text', hasOriginal && (
+      <LazyBoundary key={tutorial.id} fallback={<p role="alert" className="tutorial-review-note">{zh ? '原文组件加载失败，请刷新页面，或直接' : 'The original failed to load. Refresh the page or '}<a href={tutorial.source.url} target="_blank" rel="noreferrer">{zh ? '查看原帖' : 'open the source'}</a></p>}>
+        <Suspense fallback={<div className="original-loading" aria-busy="true" />}><TutorialOriginalView tutorial={tutorial} language={language} /></Suspense>
+      </LazyBoundary>
+    )],
+  ]
+  const visibleChapters = chapters.filter(([, , section]) => section)
+
   return (
     <div className="standalone-page tutorial-detail-page">
       <article className="tutorial-detail shell">
@@ -1822,57 +1893,33 @@ function TutorialDetailPage({ language, tutorial, tutorialGuides, tutorialResour
         <header className="tutorial-detail-hero">
           <div className="tutorial-detail-poster"><img src={tutorial.posterUrl} alt={tutorial.title[language]} /></div>
           <div className="tutorial-detail-heading">
-            <p>{tutorialFormatLabels[language][format]} / {t.categories[tutorial.category]}</p>
+            <p>{tutorialFormatLabels[language][format]} / {t.categories[tutorial.category]} · <TutorialAuthor tutorial={tutorial} /></p>
             <h1>{tutorial.title[language]}</h1>
             <strong>{tutorial.outcome[language]}</strong>
-            <div className="resource-tags">{tutorial.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>
             <div className="tutorial-detail-actions">
+              {isDeep && <a className="tutorial-start-action" href="#steps">{zh ? '查看步骤' : 'View steps'} <ArrowDownRight size={16} /></a>}
               <a href={tutorial.source.url} target="_blank" rel="noreferrer">{t.openSource} <ArrowUpRight size={15} /></a>
               <CopyTutorialButton tutorial={tutorial} language={language} />
             </div>
           </div>
         </header>
 
-        {hasOriginal ? (
-          <div className="tutorial-detail-layout has-original">
-            <main className="tutorial-detail-content">
-              {reviewNote}
-              <header className="tutorial-site-notes-heading"><h2>{zh ? '本站导读' : 'Site guide'}</h2><p>{zh ? '先用本站整理的适用条件、步骤和检查要点规划执行，再查阅下方署名原文。来源核对日期与本站实测记录分别列在参考资料中，具体版本和参数以原作者最新说明为准。' : 'Plan your work with our requirements, steps and checks, then consult the attributed original below. Source-check dates and site testing are listed separately in References; verify current versions and parameters with the author.'}</p></header>
-              {expectedSection}{recommendationSection}{costSection}{videoSection}{resourcesSection}{chaptersSection}
-              {isDeep ? <>{stepsSection}{commandsSection}{checksSection}{troubleshootingSection}{uninstallSection}</> : null}
-              {tutorial.communityFeedback?.length ? feedbackSection : null}
-              {relatedCasesSection}
-              {caveatsSection}
-              <LazyBoundary key={tutorial.id} fallback={<p role="alert" className="tutorial-review-note">{zh ? '原文组件加载失败，请刷新页面，或直接' : 'The original failed to load. Refresh the page or '}<a href={tutorial.source.url} target="_blank" rel="noreferrer">{zh ? '查看原帖' : 'open the source'}</a></p>}>
-                <Suspense fallback={<div className="original-loading" aria-busy="true" />}><TutorialOriginalView tutorial={tutorial} language={language} /></Suspense>
-              </LazyBoundary>
-            </main>
-            <aside className="tutorial-detail-meta">
-              <section className="tutorial-quick-facts">
-                <h2>{zh ? '快速判断' : 'At a glance'}</h2>
-                <dl>
-                  <div><dt>{t.audience}</dt><dd>{tutorial.audience[language]}</dd></div>
-                  <div><dt>{t.hardware}</dt><dd>{tutorial.hardware[language]}</dd></div>
-                  {tutorial.difficulty && <div><dt>{t.difficulty}</dt><dd>{tutorialDifficulty(tutorial, language)}</dd></div>}
-                  {tutorial.estimatedMinutes && <div><dt>{t.estimatedTime}</dt><dd>{tutorial.estimatedMinutes} {t.minutes}</dd></div>}
-                  {tutorial.applicableVersions?.length ? <div><dt>{zh ? '适用版本' : 'Applicable versions'}</dt><dd>{tutorial.applicableVersions.join(' · ')}</dd></div> : null}
-                </dl>
-                <h3>{t.prerequisites}</h3><ul>{tutorial.prerequisites[language].map((item) => <li key={item}>{item}</li>)}</ul>
-              </section>
-              {sourceMeta}
-            </aside>
+        <div className="tutorial-reader">
+          <nav className="tutorial-contents" aria-label={contentsLabel}>
+            <strong><BookOpen size={16} /> {contentsLabel}</strong>
+            <ol>
+              {visibleChapters.map(([id, label]) => <li key={id}><a href={`#${id}`}>{label}</a></li>)}
+            </ol>
+            <select aria-label={contentsLabel} value="" onChange={event => jumpToChapter(event.target.value)}>
+              <option value="" disabled>{contentsLabel}</option>
+              {visibleChapters.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+          </nav>
+          <div className="tutorial-detail-content">
+            <header className="tutorial-site-notes-heading">{zh ? '本站导读' : 'Site guide'}</header>
+            {visibleChapters.map(([id, , content]) => <div key={id} id={id}>{content}</div>)}
           </div>
-        ) : (
-          <div className="tutorial-detail-layout">
-            <main className="tutorial-detail-content">
-              {reviewNote}
-              {expectedSection}{recommendationSection}{costSection}{videoSection}{resourcesSection}{chaptersSection}{runProfileSection}
-              {audienceSection}{hardwareSection}{prerequisitesSection}{stepsSection}{commandsSection}{checksSection}{troubleshootingSection}{uninstallSection}
-              {feedbackSection}{relatedCasesSection}{caveatsSection}
-            </main>
-            <aside className="tutorial-detail-meta">{sourceMeta}</aside>
-          </div>
-        )}
+        </div>
 
         {tutorial.evidence.status === 'active' ? <AdSlot key={tutorial.id} placement="tutorial" language={language} /> : null}
         {resources.length > 0 && (
