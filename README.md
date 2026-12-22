@@ -119,7 +119,7 @@ npm run collection:demo
 ```
 
 <!-- build-metrics:start -->
-**Reference build (Node 22.23.1, analytics configuration omitted):** 111.5 kB homepage JavaScript gzip · 9.4 kB / 8.9 kB Chinese / English homepage HTML gzip · 5.2 kB first-page API gzip · 3.8 kB next-page API gzip · 5.2 kB search response gzip · 51.3 kB local fonts (nonblocking) · 2067 kB server-only index gzip. Run `npm run performance:budget` for static budgets and `npm run performance:browser` against a local production server for browser behavior.
+**Reference build (Node 22.23.1, analytics configuration omitted):** 112.3 kB homepage JavaScript gzip · 9.4 kB / 8.9 kB Chinese / English homepage HTML gzip · 5.2 kB first-page API gzip · 3.8 kB next-page API gzip · 5.2 kB search response gzip · 51.3 kB local fonts (nonblocking) · 2067 kB server-only index gzip. Run `npm run performance:budget` for static budgets and `npm run performance:browser` against a local production server for browser behavior.
 <!-- build-metrics:end -->
 
 ## Contribute or report a problem
